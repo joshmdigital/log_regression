@@ -1,0 +1,381 @@
+---
+title: "DAR2"
+author: "Joshua Moffat"
+date: "2025-04-10"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(corrplot)
+library(MASS)
+library(rJava)
+library(glmulti)
+library(effsize)
+library(ggplot2)
+library(dplyr)
+library(olsrr)
+library(pROC)
+library(car)
+```
+
+
+```{r setup}
+## Load in prostate data set and take initial looks
+Prostate = read.table("prostate.txt", header=T)
+dim(Prostate)
+#[1] 380 8
+sum(is.na(Prostate)) # missing data: 3 in race
+Prostate<-na.omit(Prostate); dim(Prostate) # 377 8
+Prostate$dcaps = as.factor(Prostate$dcaps)
+Prostate$dpros = as.factor(Prostate$dpros)
+#attach(Prostate)
+
+# Remove data with zero Gleason score, the test range is from 2-10
+xProstate <- filter(Prostate, gleason != 0)
+attach(xProstate)
+```
+
+```{r CDplots}
+par(mfrow = c(2,3))
+cdplot(factor(capsule)~race)
+cdplot(factor(capsule)~psa)
+cdplot(factor(capsule)~age)
+cdplot(factor(capsule)~gleason)
+cdplot(factor(capsule)~dpros)
+cdplot(factor(capsule)~dcaps)
+
+
+par(mfrow = c(2, 3))
+cdplot(factor(capsule) ~ race,    ylab = "Capsule Status")
+cdplot(factor(capsule) ~ psa,     ylab = "Capsule Status")
+cdplot(factor(capsule) ~ age,     ylab = "Capsule Status")
+cdplot(factor(capsule) ~ gleason, ylab = "Capsule Status")
+cdplot(factor(capsule) ~ dpros,   ylab = "Capsule Status")
+cdplot(factor(capsule) ~ dcaps,   ylab = "Capsule Status")
+```
+From CD plots its seems like there are linear relationships with response (capsule) for psa, gleason, dpros, and dcaps.
+
+```{r, freq tables}
+table(capsule)
+prop.table(table(capsule))
+
+table(capsule, race)
+prop.table(table(capsule, race)) 
+
+table(capsule, dcaps)
+prop.table(table(capsule, dcaps))
+
+boxplot(psa~ capsule, data = xProstate, main = 'PSA by capsule categories', xlab = 'Capsule', ylab = 'PSA')
+mean(psa)
+median(psa)
+
+boxplot(age~ capsule, data = xProstate, main = 'Age by capsule categories', xlab = 'Capsule', ylab = 'Age')
+
+boxplot(gleason~ capsule, data = xProstate, main = 'Gleason score by capsule categories', xlab = 'Capsule', ylab = 'Gleason Score')
+
+boxplot(dpros~ capsule, data = xProstate, main = 'Rectal exam results by capsule categories', xlab = 'Capsule', ylab = 'Digital nodule rectal exam')
+
+plot(factor(capsule), factor(dpros), col="cyan",
+     main = 'Rectal Exam results proportion by capsule categories', ylab="Digital nodule rectal exam",xlab="Capsule")
+
+ggplot(xProstate, aes(x = factor(capsule), fill = factor(dpros))) +
+  geom_bar(position = "fill") +
+  geom_text(
+    stat = "count",
+    aes(
+      label = scales::percent(after_stat(count) / tapply(after_stat(count), ..x.., sum)[..x..])
+    ),
+    position = position_fill(vjust = 0.5),
+    color = "white",
+    size = 3.5
+  ) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(title = "Rectal exam results with proportion by capsule status",
+       y = "Digital nodule rectal exam", x = "Capsule", color = "dpros") +
+   scale_color_discrete(
+    name = "dpros",  # Legend title
+    labels = c("1" = "1 = no nodule", "2" = "2 = unilobar nodule (left)", "3" = "3 = unilobar nodule (right)", "4" = "4 = bilobar nodule")  
+  ) +
+  theme_minimal()
+
+ggplot(xProstate, aes(x = factor(capsule), fill = factor(dpros))) +
+  geom_bar(position = "fill") +
+  geom_text(
+    stat = "count",
+    aes(
+      label = scales::percent(after_stat(count) / tapply(after_stat(count), ..x.., sum)[..x..])
+    ),
+    position = position_fill(vjust = 0.5),
+    color = "white",
+    size = 3.5
+  ) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(title = "Rectal exam results with proportion by capsule status",
+       y = "Digital nodule rectal exam", x = "Capsule Status", fill = "dpros") +
+  scale_fill_discrete(
+    name = "dpros",  # Legend title
+    labels = c("1" = "1 = no nodule", "2" = "2 = unilobar nodule (left)", "3" = "3 = unilobar nodule (right)", "4" = "4 = bilobar nodule")  
+  ) +
+  theme_minimal()
+
+
+```
+Freq table - race vs capsule - unbalanced with much less Blacks; 9.6% black; risk of less stable estimates; not much difference in capsule                  between races
+           - dcaps vs capsule - unbalanced with much less dcaps=2; 
+Box plot - age vs capsule - similar distribution between capsule groups; may not be that linearly related to capsule
+         - psa vs capsule - higher median and IQR for capsular involvement; likely to be linearly related to capsule
+         - gleason vs capsule - higher median with smaller IQR for capsular involvement; Capsule=0 median=6; Capsule=1 median=7; More likely             to have capsular involvement if gleason higher than 6. 6 - low grade cancer; 7 - intermediate; 8-10 - high
+         - dpros vs capsule - most people with no capsular involvement have dpros = {1,2}; most people with capsular involvement have dpros            = {3,4}
+         
+```{r, Cohen's d}
+cohen.d(as.numeric(race), factor(capsule))
+
+cohen.d(psa, factor(capsule))
+
+cohen.d(age, factor(capsule))
+
+cohen.d(gleason, factor(capsule))
+
+cohen.d(as.numeric(dcaps), factor(capsule))
+
+cohen.d(as.numeric(dpros), factor(capsule))
+```
+PSA, dcaps, and dpros standardized mean difference between groups is medium; thus distinguishes between groups; useful predictor
+Gleason standardized mean difference between groups is large; thus Gleason distinguishes between groups; strong predictor
+
+Age and Race standardized mean difference between groups is negligible; thus is indistinguishable between groups; weak predictor
+
+```{r, modelBuild.v0.1}
+xProstate2 <- xProstate[, -1]
+
+fit.all <- glm(formula = capsule ~.*., family = binomial(link = logit), data = xProstate2)
+summary(fit.all)
+
+stepAIC(fit.all)
+best.AIC <- glm(formula = capsule ~ age + race + dpros + psa + gleason + 
+    age:dpros + age:gleason + race:psa, family = binomial(link = logit), 
+    data = xProstate2)
+summary(best.AIC)
+
+backward_model <- ols_step_backward_p(fit.all, p_val = 0.05)
+summary(backward_model$model) #Compared to best.AIC - dropped age and race, thus we will ignore age interactions kept in
+pval.model <- glm(formula = capsule ~ dpros + psa + gleason, family = binomial(link = logit), data = xProstate2)
+summary(pval.model)
+
+confint(glm(formula = capsule ~ dpros + psa + gleason, family = binomial(link = logit), data = xProstate2))
+
+null_model <- glm(formula = capsule ~ 1, family = binomial(link = logit), data = xProstate2)
+
+ll_full <- as.numeric(logLik(pval.model))
+ll_null <- as.numeric(logLik(null_model))
+n <- nrow(xProstate2)
+# Calculate Cox-Snell R-squared
+p.R2_coxsnell <- 1 - exp((-2 / n) * (as.numeric(ll_full) - as.numeric(ll_null)))
+p.R2_coxsnell
+
+aic.ll <- as.numeric(logLik(best.AIC))
+aic.R2_coxsnell <- 1 - exp((-2 / n) * (as.numeric(aic.ll) - as.numeric(ll_null)))
+aic.R2_coxsnell
+
+p.R2_nagelkerke <- p.R2_coxsnell / (1 - exp((-2 / n) * ll_null))
+
+# Function to compute AIC, AICc, and BIC
+AICc=function(object){
+  n=length(object$y)
+  r=length(object$coef)
+  AICc=AIC(object)+2*r*(r+1)/(n-r-1) # finite sample size corrected AIC
+  list(AIC=AIC(object), AICc=AICc, BIC=BIC(object))
+}
+
+AICc(best.AIC)
+AICc(pval.model)
+```
+The most parsimonious model is found through backward selection via p-values when we exclude the age interactions. This model has an AIC of 393, where the best.AIC model has an AIC of 390. The backward selection via p-values has achieves similar AIC with five less variables than best.AIC. The best.AIC model with a Cox-Snell R² of 0.31 shows a marginal increase in explanatory power over the pval.model with R^2 0.28, but the gain is small compared to the complexity added by the extra predictors.
+Also the pval.model has a lower BIC of 417 vs the best.AIC model has a BIC of 442. Thus the pval.model has better explanatory power relative to its complexity. 
+
+```{r, diagnostics}
+# The functions for residual analysis we proposed using are as follows:
+one.fourth.root=function(x){
+  x^0.25
+}
+
+source("examine.logistic.reg.R")
+
+dat.glm <- glm(formula = capsule ~ dpros + psa + gleason, family = binomial(link = logit), data = xProstate2)
+#dat.mf <- model.frame(dat.glm)
+
+
+residuals <- residuals(dat.glm, type = "deviance")
+fitted_vals <- fitted(dat.glm)
+
+plot(fitted_vals, residuals,
+     xlab = "Fitted Values",
+     ylab = "Deviance Residuals",
+     main = "Residuals vs. Fitted")
+abline(h = 0, col = "red")
+lines(lowess(fitted_vals, residuals), col = "blue", lwd = 2)  # Add smooth trend
+
+ resid_pearson <- rstandard(dat.glm, type = "pearson")
+# plot(fitted_vals, resid_pearson,
+#      xlab = "Fitted Values",
+#      ylab = "Standardized Pearson Residuals",
+#      main = "Pearson Residuals vs. Fitted")
+# abline(h = 0, col = "red")
+# lines(lowess(fitted_vals, resid_pearson), col = "blue", lwd = 2)
+
+# Threshold for identifying poor fits
+threshold <- 2.5
+bad_fit_indices <- which(abs(resid_pearson) > threshold)
+bad_fit_indices2 <- which(resid_pearson > 2.8 | resid_pearson < -2.5 )
+plot(fitted_vals, resid_pearson,
+     xlab = "Fitted Values",
+     ylab = "Standardized Pearson Residuals",
+     main = "Pearson Residuals vs. Fitted")
+abline(h = c(-threshold, 0, threshold), col = c("gray", "red", "gray"), lty = 2)
+lines(lowess(fitted_vals, resid_pearson), col = "blue", lwd = 2)
+# Label poorly fit points
+text(fitted_vals[bad_fit_indices], resid_pearson[bad_fit_indices],
+     labels = bad_fit_indices, pos = 3, col = "darkred", cex = 0.8)
+
+plot(fitted_vals, resid_pearson,
+     xlab = "Fitted Values",
+     ylab = "Standardized Pearson Residuals",
+     main = "Pearson Residuals vs. Fitted")
+abline(h = c(-threshold, 0, threshold), col = c("gray", "red", "gray"), lty = 2)
+lines(lowess(fitted_vals, resid_pearson), col = "blue", lwd = 2)
+# Label poorly fit points
+text(fitted_vals[bad_fit_indices2], resid_pearson[bad_fit_indices2],
+     labels = bad_fit_indices2, pos = 3, col = "darkred", cex = 0.8)
+
+
+save2=examine.logistic.reg(dat.glm, identify.points=T, scale.n=one.fourth.root, scale.cookd=sqrt)
+
+# w <- aggregate(x = capsule ~ dpros + psa + gleason, data = xProstate2, FUN = sum)
+# n <- aggregate(x = capsule ~ dpros + psa + gleason, data = xProstate2, FUN = length)
+# w.n <- data.frame(w, trials = n$capsule, prop = round(w$capsule/n$capsule,2))
+# dim(w.n)
+
+g = 5 # number of categories
+psa_interval = cut(psa, quantile(psa, 0:g/g), include.lowest = TRUE)  # Creates factor with levels 1,2,...,g
+levels(psa_interval)
+
+w <- aggregate(x = capsule ~ dpros+psa_interval+gleason, data = xProstate2, FUN = sum)
+n <- aggregate(x = capsule ~ dpros+psa_interval+gleason, data = xProstate2, FUN = length)
+w.n <- data.frame(w, trials = n$capsule, prop = round(w$capsule/n$capsule,2))
+
+mod.prelim1 <- glm(formula = capsule/trials ~ dpros+psa_interval+gleason,
+                   family = binomial(link = logit), data = w.n, weights = trials)
+
+save1=examine.logistic.reg(mod.prelim1, identify.points=T, scale.n=one.fourth.root, scale.cookd=sqrt)
+
+w.n.diag1=data.frame(w.n, pi.hat=round(save1$pi.hat, 2), std.res=round(save1$stand.resid, 2), 
+                     cookd=round(save1$cookd, 2), h=round(save1$h, 2))
+p=length(mod.prelim1$coef) # number of parameters in model (# coefficients)
+ck.out=abs(w.n.diag1$std.res)>2 | w.n.diag1$cookd>4/nrow(w.n) | w.n.diag1$h > 3*p/nrow(w.n)
+extract.EVPs=w.n.diag1[ck.out, ]
+extract.EVPs
+
+source("HLtest.R")
+HL = HLTest(mod.prelim1, 10)  # 10 groups by default
+# HL test output: Y0 are successes, Y1 are failures
+cbind(HL$observed, round(HL$expect, digits=1)) # Observed and Expected table as illustration
+HL # HL test results
+
+HL2 = HLTest(dat.glm, 10)  # 10 groups by default
+# HL test output: Y0 are successes, Y1 are failures
+cbind(HL2$observed, round(HL2$expect, digits=1)) # Observed and Expected table as illustration
+HL2 # HL test results
+
+
+probs <- predict(dat.glm, type = "response")
+# Create ROC curve
+roc_obj <- roc(xProstate2$capsule, probs)
+# Plot ROC curve
+plot(roc_obj, col = "blue", main = "ROC Curve")
+# Get AUC
+auc(roc_obj)
+
+vif(dat.glm)
+```
+Pearson residual plot shows a smoothed line close to zero on the x-axis demonstrating a good fit. The tails show deviations in the fit suggesting points 288, 306, 8, 275, and 87 are not predicted well. The delta x^2 vs the est. prob. with plot points proportional to Cooks distance shows lack of fit for 288 and 87 with high cook's distance. These points are both influence and have lack of fit warranting further investigation. 
+
+87 is an outlier and has uncommon clinical measurements; high Gleason of 9, bilobar nodule (dpros=4), and high PSA of 17.1 (where 8.8 is the median in this data), but no capsular involvement. All of these attributes suggest high risk for tumor penetration but it was not detected. 
+288 is an is an outlier and has uncommon clinical measurements; low gleason of 5, no nodule (dpros=1), low psa of 6.8 (lower than the median on 8.8) but has tumor penetration. All of these attributes suggest lower risk for capsular involvement but it was detected. 
+
+We chose to retain the outliers because they reflect real, clinically valid cases of capsular involvement, even if they are uncommon. These rare presentations are important to keep because they represent cases that are harder to predict — for example, patients who may not be expected to have capsular involvement based on typical patterns but actually do. Excluding them could lead the model to overlook precisely the types of cases where accurate prediction is most critical. Retaining them helps maintain clinical relevance and supports better generalization to the full spectrum of patient presentations. 
+
+HL test confirms no significant evidence suggesting poor goodness-of-fit. Suggests the model correctly predicts the expected event (having or not having capsular involvement); good calibration  
+The AUC of 0.82 confirms the model is predicting higher probabilities for positive cases than for negative ones; good discrimination
+Thus the model is fitting well and producing reliable probability estimates.
+
+```{r, interpretation}
+
+exp(dat.glm$coeff) 
+
+
+
+conf <- confint(dat.glm)
+odds_ratios <- exp(coef(dat.glm))
+ci_odds_ratios <- exp(conf)
+
+results <- data.frame(
+  #Variable = names(odds_ratios),
+  Odds_Ratio = round(odds_ratios, 2),
+  CI = paste0("(", round(ci_odds_ratios[, 1], 2), ", ", round(ci_odds_ratios[, 2], 2), ")")
+)
+
+print(results)
+
+set.seed(123)
+
+train_index <- sample(seq_len(nrow(xProstate2)), size = 0.7 * nrow(xProstate2))
+
+train_data <- xProstate2[train_index, ]
+test_data  <- xProstate2[-train_index, ]
+
+cat("Training Set Rows:", nrow(train_data), "\n")
+cat("Testing Set Rows:", nrow(test_data), "\n")
+
+
+
+pred_probs <- predict(dat.glm, newdata = test_data, type = "response")
+
+pred_class <- ifelse(pred_probs > 0.5, 1, 0)
+
+table(Predicted = pred_class, Actual = test_data$capsule)
+
+accuracy <- mean(pred_class == test_data$capsule)
+cat("Accuracy:", round(accuracy, 3), "\n")
+
+# ROC Curve and AUC
+
+roc_objt <- roc(test_data$capsule, pred_probs)
+plot(roc_objt, col = "blue", main = "ROC Curve for test set")
+auc_valt <- auc(roc_objt)
+cat("AUC:", round(auc_valt, 3), "\n")
+
+
+new_patients <- data.frame(
+  dpros = factor(c(1, 2, 4), levels = levels(xProstate2$dpros)),
+  psa = c(4.5, 10.2, 20.1),
+  gleason = c(6, 7, 9)
+)
+
+
+predicted_probs <- predict(dat.glm, newdata = new_patients, type = "response")
+
+
+results2 <- cbind(new_patients, predicted_prob = round(predicted_probs, 3))
+
+
+results2$risk_level <- cut(
+  results2$predicted_prob,
+  breaks = c(0, 0.33, 0.66, 1),
+  labels = c("Low", "Medium", "High")
+)
+
+print(results2)
+
+```
+Compared to patients with no nodules (dpros = 1), those with a left unilobar nodule (dpros2) had 2.17 times greater odds of capsular involvement, those with a right unilobar nodule (dpros3) had 4.73 times greater odds, and those with a bilobar nodule (dpros4) had 4.18 times greater odds, holding all other variables constant. These results suggest that increasing severity or extent of nodules detected during the digital rectal exam is associated with substantially increased odds of capsular involvement. Additionally, each one-unit increase in PSA was associated with a 2.77% increase in the odds of capsular involvement, and each one-unit increase in Gleason score was associated with a 170.53% increase in the odds, highlighting their importance as continuous predictors.
